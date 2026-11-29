@@ -4,6 +4,8 @@ Changes to Calva Backseat Driver
 
 ## [Unreleased]
 
+- Fix: [`clojure_edit_files` results are long when an edit went well](https://github.com/BetterThanTomorrow/calva-backseat-driver/issues/75)
+
 ## [v0.0.49] - 2026-11-27
 
 - Update info aboyt Awesome Backseat Driver in bundled skills

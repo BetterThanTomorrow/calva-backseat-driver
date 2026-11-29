@@ -25,9 +25,9 @@ Index edits (preserve original order)
        ↓
 Group by filePath
        ↓
-Per file: sort → apply sequentially → poll diagnostics once
+Per file: read lint → sort → apply sequentially → poll lint once → diff
        ↓
-Output: {summary, files: {path: {edits, diagnostics}}}
+Output: {summary, files: {path: {edits, new-problems, resolved-problems}}}
 ```
 
 ### Sort Order Within a File
@@ -37,7 +37,7 @@ Output: {summary, files: {path: {edits, diagnostics}}}
 
 ### Failure Handling
 - Schema errors: block entire batch
-- Edit failures: continue within file, report per-edit success/failure
+- Edit failures: continue within file; the file's `edits` lists the edits that failed
 - Cross-file: files processed sequentially, all attempted regardless of failures
 
 ## Tool API
@@ -63,20 +63,25 @@ Output: {summary, files: {path: {edits, diagnostics}}}
 ### Response Shape
 ```clojure
 {:summary "3/4 edits applied across 2 files"
- :files {"/path/a.clj" {:file-path "/path/a.clj"
-                         :edits [{:success true :index 0} {:success false :error "..." :index 1}]
-                         :diagnostics-before-edit [...]
-                         :diagnostics-after-edit [...]}
-         "/path/b.clj" {:file-path "/path/b.clj"
-                         :edits [{:success true :index 2}]
-                         :diagnostics-before-edit [...]
-                         :diagnostics-after-edit [...]}}}
+ :files {"/path/a.clj" {:edits [{:success false :error "..." :remedy "..." :file-context "..." :index 1}]
+                         :new-problems [{:line 12 :column 14 :severity "warning"
+                                         :code "unused-binding" :message "unused binding w"}]
+                         :resolved-problems []}
+         "/path/b.clj" {:new-problems []
+                         :resolved-problems [{:line 30 :column 3 :severity "error"
+                                              :code "invalid-arity" :message "..."}]}}}
 ```
+
+- `edits` lists the edits with something to say, by their `index` in the call: an edit that failed, an edit that wasn't saved (`:saved false` and a `:note`), and an edit that landed on a line other than the one given (`:actual-line-used`). A file whose edits all landed where aimed and were saved has no `edits`.
+- `disk-matches-buffer?` is there only when it is false.
+- `new-problems` and `resolved-problems` are the clj-kondo problems the edits brought and resolved, with lines and columns from 1: a new problem's line after the edits, a resolved problem's line before them. clojure-lsp's own diagnostics are left out, and each problem is reported once, however many clojure-lsp servers lint the file. A file where no edit landed has neither.
+- The diff is in `lint.cljs`, and the file's result is built in `batch-edit/batch-result`.
 
 ## Implementation
 
 ### Key Files
-- `src/calva_backseat_driver/integrations/calva/batch_edit.cljs` — pure validation and sorting
+- `src/calva_backseat_driver/integrations/calva/batch_edit.cljs` — pure validation, sorting, and the batch's result
+- `src/calva_backseat_driver/integrations/calva/lint.cljs` — pure: a file's problems, and the diff of its lint before and after the edits
 - `src/calva_backseat_driver/integrations/calva/features.cljs` — orchestration (`edit-files+`)
 - `src/calva_backseat_driver/integrations/calva/editor.cljs` — core edit primitives
 - `src/calva_backseat_driver/mcp/requests.cljs` — MCP handler
@@ -85,6 +90,8 @@ Output: {summary, files: {path: {edits, diagnostics}}}
 ### Core Functions
 - `batch-edit/validate-edit-schema` — pure pre-validation
 - `batch-edit/sort-edits-for-file` — pure sort for safe application order
+- `batch-edit/batch-result` — the summary and each file's result
+- `lint/changes` — the problems the edits brought and resolved
 - `features/edit-files+` — orchestration entry point
 - `editor/apply-form-edit+` — single form edit without diagnostics
 - `editor/create-file-core+` — file creation without diagnostics
@@ -94,7 +101,6 @@ Output: {summary, files: {path: {edits, diagnostics}}}
 
 - **Large line offsets**: May exceed scan window (±2 lines). Consider expanding window or using absolute positioning
 - **Non-structural edits**: AI agents are instructed via error messages to use built-in line-oriented tools for top-level comments and other non-structural content
-- **Ignored diagnostics**: AI agents frequently ignore post-edit lint feedback. Considering lint diff format for clearer communication
 
 
 ## Security & Testing

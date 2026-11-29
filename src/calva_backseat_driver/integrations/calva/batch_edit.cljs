@@ -69,3 +69,38 @@
                "insert"  [1 (- (:line edit 0))]
                "append"  [2 0]))
            edits))
+
+(defn- edit-to-report?
+  "True for an edit result an agent needs to see: a failed edit, an unsaved one, or one
+   that landed on a line other than the one given."
+  [{:keys [success saved actual-line-used]}]
+  (or (not success)
+      (false? saved)
+      (some? actual-line-used)))
+
+(defn- reported-edit [edit-result]
+  (cond-> (dissoc edit-result :file-path)
+    (true? (:saved edit-result)) (dissoc :saved)))
+
+(defn- file-result
+  "Returns a file's part of the batch result: the edits an agent needs to see, whether the
+   file on disk differs from the editor's buffer when it does, and the file's `lint`, the
+   problems the edits brought and resolved or a note on why there are none."
+  [{:batch/keys [edit-results disk-matches-buffer? lint]}]
+  (let [edits (into [] (comp (filter edit-to-report?) (map reported-edit)) edit-results)]
+    (cond-> {}
+      (seq edits) (assoc :edits edits)
+      (false? disk-matches-buffer?) (assoc :disk-matches-buffer? false)
+      lint (merge lint))))
+
+(defn batch-result
+  "Returns the result of a batch of `edit-count` edits, from `file-batches`, a map from
+   file path to what the file's edits gave, as `file-result` takes it."
+  [edit-count file-batches]
+  (let [applied-count (->> (vals file-batches)
+                           (mapcat :batch/edit-results)
+                           (filter :success)
+                           count)
+        file-count (count file-batches)]
+    {:summary (str applied-count "/" edit-count " edits applied across " file-count " file" (when (not= 1 file-count) "s"))
+     :files (update-vals file-batches file-result)}))

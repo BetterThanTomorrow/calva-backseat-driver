@@ -108,3 +108,38 @@
       (is (= ["create" "replace" "replace" "append"] (map :type sorted)))
       (is (= 20 (:line (second sorted))))
       (is (= 5 (:line (nth sorted 2)))))))
+
+(deftest batch-result-edits
+  (let [a-results [{:success true :saved true :index 0}
+                   {:success true :saved true :index 1 :actual-line-used 12}]
+        b-results [{:success false :error "Target line text not found" :index 2}
+                   {:success true :saved false :note "unsaved" :index 3}]
+        result (batch-edit/batch-result
+                4
+                {"/a.clj" {:batch/edit-results a-results
+                           :batch/disk-matches-buffer? true
+                           :batch/lint {:new-problems [] :resolved-problems []}}
+                 "/b.clj" {:batch/edit-results b-results
+                           :batch/disk-matches-buffer? false
+                           :batch/lint {:lint-note "No clojure-lsp lints this file."}}})]
+    (is (= "3/4 edits applied across 2 files" (:summary result))
+        "The summary counts every edit that landed")
+    (is (= {:edits [{:success true :index 1 :actual-line-used 12}]
+            :new-problems []
+            :resolved-problems []}
+           (get-in result [:files "/a.clj"]))
+        "An edit that landed where it was aimed and was saved isn't listed")
+    (is (= {:edits b-results
+            :disk-matches-buffer? false
+            :lint-note "No clojure-lsp lints this file."}
+           (get-in result [:files "/b.clj"]))
+        "Failed and unsaved edits are listed, and a disk that differs from the buffer is said")))
+
+(deftest batch-result-without-lint
+  (let [results [{:success false :error "Failed to apply edit" :saved false :index 0 :file-path "/a.clj"}]]
+    (is (= {:summary "0/1 edits applied across 1 file"
+            :files {"/a.clj" {:edits [{:success false :error "Failed to apply edit" :saved false :index 0}]}}}
+           (batch-edit/batch-result 1 {"/a.clj" {:batch/edit-results results
+                                                 :batch/disk-matches-buffer? true
+                                                 :batch/lint nil}}))
+        "A file where no edit landed has no lint, and an edit result's file path goes")))

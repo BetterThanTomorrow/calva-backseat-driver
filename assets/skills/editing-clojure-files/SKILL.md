@@ -5,7 +5,7 @@ description: 'Structural editing of Clojure files using Backseat Driver tools. U
 
 # Editing Clojure Files
 
-Clojure code is a tree of forms, not lines of text. The unit of editing is the top-level form: `ns`, `defn`, `def`, `(comment ...)`, etc. The structural editing tool `clojure_edit_files` understands this structure, auto-balances brackets via Parinfer, and returns post-edit diagnostics. Use `clojure_edit_files` whenever a structural edit is possible.
+Clojure code is a tree of forms, not lines of text. The unit of editing is the top-level form: `ns`, `defn`, `def`, `(comment ...)`, etc. The structural editing tool `clojure_edit_files` understands this structure, auto-balances brackets via Parinfer, and reports the problems the edits brought and resolved. Use `clojure_edit_files` whenever a structural edit is possible.
 
 ## Delegation
 
@@ -127,14 +127,14 @@ Verification is mandatory after every batch:
 
 1. **Check problems first** — review current diagnostics (`get_errors` or REPL output); fix existing compilation problems before introducing new edits
 2. **Batch edits** — assemble all edits for the call with REPL-verified code
-3. **Check diagnostics** — read post-edit diagnostics from the response; in a hot-reload environment, also check the REPL output log for compile errors
+3. **Check the problems** — read `new-problems` and `resolved-problems` in each file's result: the problems the edits brought, at the lines they are on now, and the problems they resolved, at the lines they were on. An empty list means none. In a hot-reload environment, also check the REPL output log for compile errors
 4. **Reload** — `clojure_load_file` to confirm the file loads cleanly
 
 ## Error Recovery
 
 - **Broken brackets** — Pass the complete file content to `clojure_balance_brackets`. Accept the output as authoritative. If unresolved, ask the human for help.
 - **Target text not found** — Use `grep_search` scoped to the file to find the target text's current line number (cheaper than reading the whole file). Plain text mode for exact matches; in regex mode, escape parens as `\(`.
-- **Partial batch failure** — The tool continues on failure. The response shows which edits succeeded and which failed. Re-read the file, get updated line numbers, retry failed edits in a new batch.
+- **Partial batch failure** — The tool continues on failure. The summary counts the edits that landed, and each file's `edits` lists the ones that failed, by their `index` in the call. Re-read the file, get updated line numbers, retry failed edits in a new batch.
 - **Scan window miss** — The text exists but outside the ±2 window, most commonly because a prior edit shifted line numbers. Re-read the file and retry with updated targeting.
 
 ## Invariants
@@ -142,6 +142,6 @@ Verification is mandatory after every batch:
 - Clojure file edits use `clojure_edit_files`; line comments use text editing tools
 - New `.clj`/`.cljs`/`.cljc`/`.bb` files are created with `clojure_edit_files` type `create`
 - Indentation is verified before every structural edit — Parinfer depends on it
-- Post-edit diagnostics are read and acted on before proceeding
+- The problems an edit brought are read and acted on before proceeding
 - `targetLineText` is always the exact first line of the target form
 - After 5 failed retries on the same edit, ask the human for help

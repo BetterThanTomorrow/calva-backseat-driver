@@ -449,10 +449,11 @@
      :disk-matches? disk-matches?
      :active-path (active-editor-path)}))
 
-(defn- first-edit-saved?
-  "True when the first edit in a batch tool result reports :saved true."
+(defn- edits-all-saved?
+  "True when a batch tool result lists no edit that wasn't saved. An edit that was saved
+   is listed only when it has something else to say."
   [result]
-  (boolean (some-> result :files vals first :edits first :saved)))
+  (not-any? #(false? (:saved %)) (some-> result :files vals first :edits)))
 
 (defn- assert-active-editor-saved
   "#72 contract: active-editor edit succeeds, buffer not dirty, disk equals buffer, edit on disk."
@@ -462,8 +463,8 @@
   (is (= file-path active-path)
       "Target file should remain the active editor")
   (is (batch-success? result) "Edit should succeed")
-  (is (true? (first-edit-saved? result))
-      "Clean active-editor edit should report :saved true")
+  (is (true? (edits-all-saved? result))
+      "Clean active-editor edit should report no unsaved edit")
   (is (string/includes? (str buffer-text) expected-fragment)
       "Edit should land in the active editor buffer")
   (is (false? dirty-after)
@@ -601,17 +602,16 @@
                                                :filePath file-path
                                                :code "(defn batch-active\n  []\n  :ok)\n"}]}))
         file-result (some-> result :files vals first)
-        edits (:edits file-result)
         dirty-after (active-document-dirty?)
         buffer (.getText (.-document vscode/window.activeTextEditor))
         disk (fs/readFileSync file-path "utf8")]
-    (testing "active editor two-edit batch reports :saved and disk match (#72)"
+    (testing "active editor two-edit batch reports nothing unsaved and no disk mismatch (#72)"
       (is (false? dirty-before) "Batch should start from a clean buffer")
       (is (batch-success? result) "Both edits should succeed")
-      (is (= 2 (count edits)) "Batch should return two edit results")
-      (is (every? :saved edits) "Each edit on a clean file should report :saved true")
-      (is (true? (:disk-matches-buffer? file-result))
-          "File result should report disk matches buffer")
+      (is (empty? (:edits file-result))
+          "Edits that landed where aimed and were saved aren't listed")
+      (is (not (contains? file-result :disk-matches-buffer?))
+          "A disk that matches the buffer isn't mentioned")
       (is (false? dirty-after) "Active buffer should not stay dirty after batch")
       (is (string/includes? buffer "(+ a b 1)"))
       (is (string/includes? buffer "(defn batch-active"))

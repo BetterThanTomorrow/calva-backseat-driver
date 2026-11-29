@@ -273,10 +273,7 @@
 (defn- ^:async test-edit-files+ [socket]
   (let [file-path (path/join (.-fsPath mcp/workspace-uri) "tool_results_edit_target.clj")
         file-key (keyword file-path)
-        content "(ns tool-results-edit-target)\n\n(defn add-numbers\n  [a b]\n  (+ a b))\n"
-        without-diagnostics (fn [data]
-                              (update-in data [:files file-key]
-                                         dissoc :diagnostics-before-edit :diagnostics-after-edit))]
+        content "(ns tool-results-edit-target)\n\n(defn add-numbers\n  [a b]\n  (+ a b))\n"]
     (try
       (let [_ (fs/writeFileSync file-path content)
             not-found (await (both+ socket "clojure_edit_files"
@@ -300,11 +297,11 @@
                   :index 0}
                  edit-result)
               "with the error, the remedy and the file context")
-          (is (= #{:file-path :edits :disk-matches-buffer? :diagnostics-before-edit :diagnostics-after-edit}
+          (is (= #{:edits}
                  (set (keys (get-in not-found [:mcp :data :files file-key]))))
-              "the file's result has its keys")
-          (is (= (without-diagnostics (get-in not-found [:mcp :data]))
-                 (without-diagnostics (get-in not-found [:lm :data])))
+              "a file where no edit landed has its edits and no lint")
+          (is (= (get-in not-found [:mcp :data])
+                 (get-in not-found [:lm :data]))
               "the same through the Language Model API")
           (is (= content (fs/readFileSync file-path "utf8"))
               "and the file is untouched")
