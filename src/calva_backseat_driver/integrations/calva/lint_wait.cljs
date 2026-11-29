@@ -3,10 +3,16 @@
    diagnostics and text changes, asks for its symbols, and keeps the timer."
   (:require
    ["vscode" :as vscode]
-   [calva-backseat-driver.integrations.calva.lint :as lint]))
+   [calva-backseat-driver.integrations.calva.lint :as lint]
+   [clojure.string :as string]))
+
+(def ^:private paths-ignore-case?
+  "True where file paths ignore letter case, as VS Code takes them on macOS and Windows."
+  (contains? #{"darwin" "win32"} js/process.platform))
 
 (defn- same-uri? [^js a ^js b]
-  (= (.toString a) (.toString b)))
+  (let [uri-key #(cond-> (.toString ^js %) paths-ignore-case? string/lower-case)]
+    (= (uri-key a) (uri-key b))))
 
 (defn- lint-objects
   "Returns the file's clj-kondo and clojure-lsp diagnostics, as VS Code's objects."
