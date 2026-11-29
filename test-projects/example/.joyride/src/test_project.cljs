@@ -3,7 +3,8 @@
    the five REPL sessions, two browser tabs on the shadow-cljs app, and two tui
    processes. Every step looks at what is already running first, so `start!`
    can run again at any time without opening anything twice."
-  (:require ["fs" :as fs]
+  (:require ["child_process" :as child-process]
+            ["fs" :as fs]
             ["net" :as net]
             ["path" :as path]
             ["vscode" :as vscode]))
@@ -59,6 +60,8 @@
 (def tui-script "out/mini-tui.js")
 
 (def server-token ".shadow-cljs/server.token")
+
+(def server-pid ".shadow-cljs/server.pid")
 
 ;; Waiting
 
@@ -154,6 +157,42 @@
          written
          (> written token))))
 
+;; Stale shadow-cljs server
+
+(defn- server-running?
+  "True when the process in shadow-cljs' server.pid file is alive."
+  []
+  (let [file (workspace-path server-pid)]
+    (and (fs/existsSync file)
+         (try
+           (js/process.kill (js/parseInt (fs/readFileSync file "utf8") 10) 0)
+           true
+           (catch :default _ false)))))
+
+(defn- stop-shadow-server!+
+  "Runs `npx shadow-cljs stop` in the project folder, and resolves when it exits."
+  []
+  (js/Promise.
+   (fn [resolve]
+     (child-process/exec "npx shadow-cljs stop"
+                         #js {:cwd (workspace-path ".")}
+                         (fn [& _]
+                           (resolve nil))))))
+
+(defn ^:async stop-stale-shadow-server!+
+  "Stops this project's shadow-cljs server when Calva has no shadow-cljs
+   session, so that the jack-in starts a server of its own. Resolves to
+   `:stopped`, `:timed-out`, or nil when there is nothing to stop."
+  []
+  (let [primary (get-in shadow-sequence [:replSessionNames :primary])
+        connected? (contains? (await (session-keys+)) primary)]
+    (when (and (server-running?)
+               (not connected?))
+      (await (stop-shadow-server!+))
+      (if (await (wait-for!+ #(not (server-running?)) 30000))
+        :stopped
+        :timed-out))))
+
 ;; Runtimes
 
 (defn- enough-runtimes?+ [build-id wanted]
@@ -244,15 +283,16 @@
 ;; Start and stop
 
 (defn ^:async start!
-  "Jacks in to shadow-cljs, then the Clojure and Babashka REPLs, while the
-   browser tabs and the tui processes come up. Resolves to what each step found
-   or did.
+  "Stops a stale shadow-cljs server, jacks in to shadow-cljs, then the Clojure
+   and Babashka REPLs, while the browser tabs and the tui processes come up.
+   Resolves to what each step found or did.
 
    When this call jacks in to shadow-cljs, tabs and tuis that are already open,
    as after a window reload, were opened before the server and run stale code.
    They are replaced without waiting for them to reconnect."
   []
-  (let [shadow (await (jack-in!+ shadow-sequence))
+  (let [stale-server (await (stop-stale-shadow-server!+))
+        shadow (await (jack-in!+ shadow-sequence))
         grace-ms (if (= :jacked-in shadow) 0 15000)
         clients (js/Promise.all #js [(ensure-browsers!+ grace-ms)
                                      (ensure-tuis!+ grace-ms)])
@@ -263,6 +303,7 @@
                     acc))
         [browsers tuis] (await clients)
         result (assoc clojure
+                      :stale-shadow-server stale-server
                       (:name shadow-sequence) shadow
                       :browsers browsers
                       :tuis tuis)]

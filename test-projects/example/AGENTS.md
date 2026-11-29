@@ -47,7 +47,7 @@ When the window opens, `.joyride/scripts/workspace_activate.cljs` runs `test-pro
 
 The browser app (`:app`, Replicant) is served at http://localhost:8780. The node prompt app (`:tui`) is a small readline menu, run by the tasks **tui 1** and **tui 2**. Enter `1` to increment a counter, `2` to quit. For `tui.cljs` evaluations, select the `:tui` runtime in Calva's shadow runtime picker (the cljs session connects to `:app`).
 
-If a jack-in fails with `already started`, a stale shadow-cljs server is still running. Stop it first:
+A shadow-cljs server can outlive the extension host that started it, for example when Cursor leaves an old extension host running after a restart. When Calva has no shadow-cljs session and such a server is running, `start!` stops it before jacking in. A jack-in by hand that fails with `already started` has met the same stale server. Stop it first:
 
 ```bash
 npx shadow-cljs stop
