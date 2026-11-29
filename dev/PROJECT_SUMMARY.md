@@ -148,7 +148,7 @@ The tools are exposed as VS Code Language Model API (for Copilot) and MCP (for e
 6. **clojure_edit_files**
    - Batch structural editing: replace, insert, append, create in one call
    - Parameters: `edits` (array of edit objects with `type`, `filePath`, and type-specific fields)
-   - Auto-sorts within each file, continues on failure, per-file diagnostics
+   - Auto-sorts within each file, continues on failure, and reports per file the problems the edits brought and resolved, once clojure-lsp has linted the edited text
 
 7. **clojure_balance_brackets**
     - Fix bracket imbalances in Clojure code using Parinfer

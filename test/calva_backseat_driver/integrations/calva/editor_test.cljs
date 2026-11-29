@@ -154,7 +154,7 @@
     (set! (.-openTextDocument vscode/workspace) (fn [_uri] (js/Promise.resolve document)))
     (set! (.-applyEdit vscode/workspace) apply-edit)
     (try
-      (await (editor/append-code-core+ "/project/src/a.clj" "(foo)"))
+      (await (editor/append-code-core+ "/project/src/a.clj" "(foo)" nil))
       (finally
         (set! (.-openTextDocument vscode/workspace) open-text-document)
         (set! (.-applyEdit vscode/workspace) workspace-apply-edit)))))

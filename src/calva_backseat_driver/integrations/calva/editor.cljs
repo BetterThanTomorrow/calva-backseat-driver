@@ -71,15 +71,6 @@
   (get-diagnostics-for-file "/Users/pez/Projects/calva-mcp-server/test-projects/example/src/mini/playground.clj")
   :rcf)
 
-(defn ^:async poll-diagnostics+ [file-path diagnostics-before-edit]
-  (loop [attempts 0]
-    (let [_ (await (js/Promise. (fn [resolve] (js/setTimeout resolve 10))))
-          diags (await (get-diagnostics-for-file file-path))]
-      (if (or (not= diags diagnostics-before-edit)
-              (>= attempts 100))
-        diags
-        (recur (inc attempts))))))
-
 (defn- ^:async resolve-edit-target+
   "Finds the edit's target line by its text, and checks that it starts a top level form.
    Returns {:resolved? true :line-number N} or {:resolved? false :result error-map}"
@@ -110,8 +101,9 @@
   (vscode/Range. start-line start-character end-line end-character))
 
 (defn ^:async apply-form-edit+
-  "Apply a form edit without diagnostics polling. Assumes targeting is already validated."
-  [{:editor/keys [file-path line-number original-line-number new-form ranges-fn-key] :as edit}]
+  "Apply a form edit, calling the edit's `before-change`, when given, before the file's
+   text changes. Assumes targeting is already validated."
+  [{:editor/keys [file-path line-number original-line-number new-form ranges-fn-key before-change] :as edit}]
   (let [validation-result (parinfer/validate-brackets new-form)]
     (if-not (:valid? validation-result)
       (assoc validation-result :success false :saved false)
@@ -124,29 +116,20 @@
                                                                                          edit)
             effective-range (vscode-range plan-range)
             range-text (.getText vscode-document effective-range)
+            identical-replace? (= range-text text)
+            _ (when (and before-change (not identical-replace?))
+                (await (before-change)))
             edit-result (await (edit-replace-range vscode-document effective-range text))
             persist (await (editor-persist/persist-edit-result+
                             vscode-document was-dirty? edit-result
                             {:text-before text-before
-                             :identical-replace? (= range-text text)}))]
+                             :identical-replace? identical-replace?}))]
         (cond-> persist
           (:success persist)
           (assoc :editor/line-shift (edit-plan/line-shift plan))
 
           (and (:success persist) (not= line-number original-line-number))
           (assoc :actual-line-used line-number))))))
-
-(defn- ^:async apply-edit-and-report+
-  "Apply a form edit and report diagnostics. Assumes targeting is already validated."
-  [{:editor/keys [file-path] :as opts}]
-  (let [diagnostics-before-edit (await (get-diagnostics-for-file file-path))
-        result (await (apply-form-edit+ opts))]
-    (if (:success result)
-      (let [diagnostics-after-edit (await (poll-diagnostics+ file-path diagnostics-before-edit))]
-        (assoc result
-               :diagnostics-before-edit diagnostics-before-edit
-               :diagnostics-after-edit diagnostics-after-edit))
-      result)))
 
 (defn ^:async apply-form-edit-by-line-with-text-targeting
   "Apply a form edit by line number with text-based targeting for better accuracy.
@@ -158,7 +141,7 @@
         (let [targeting (await (resolve-edit-target+ opts))]
           (if-not (:resolved? targeting)
             (:result targeting)
-            (await (apply-edit-and-report+
+            (await (apply-form-edit+
                     (assoc opts
                            :editor/line-number (:line-number targeting)
                            :editor/original-line-number (:editor/line-number opts))))))
@@ -244,8 +227,10 @@
              :file-path file-path}))))))
 
 (defn ^:async append-code-core+
-  "Append a top-level form to the end of a file. Returns {:success true :appended-at-end true} or {:success false ...}"
-  [file-path code]
+  "Append a top-level form to the end of a file, calling `before-change`, when given,
+   before the file's text changes. Returns {:success true :appended-at-end true} or
+   {:success false ...}"
+  [file-path code before-change]
   (let [validation-result (parinfer/validate-brackets code)]
     (if-not (:valid? validation-result)
       (assoc validation-result :saved false)
@@ -258,6 +243,7 @@
               edit (vscode/TextEdit.insert (vscode/Position. end-line end-character) text)
               workspace-edit (vscode/WorkspaceEdit.)
               _ (.set workspace-edit uri #js [edit])
+              _ (when before-change (await (before-change)))
               edit-result (await (vscode/workspace.applyEdit workspace-edit))
               persist (await (editor-persist/persist-edit-result+
                               vscode-document was-dirty? edit-result

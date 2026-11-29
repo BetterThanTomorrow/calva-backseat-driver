@@ -313,6 +313,61 @@
         (when (fs/existsSync file-path)
           (fs/unlinkSync file-path))))))
 
+(def ^:private lint-target-content
+  "(ns lint-target)\n\n(defn greet [who]\n  (let [x 1]\n    (str \"Hello, \" who)))\n\n(defn run []\n  (greet \"World\"))\n")
+
+(defn- ^:async lint-in+
+  "Opens the file at `file-path` and waits until clojure-lsp has linted it: it answers
+   symbols for the file, and the file has its unused binding."
+  [file-path]
+  (let [uri (vscode/Uri.file file-path)
+        _ (await (vscode/workspace.openTextDocument uri))]
+    (await (wait-for+ (^:async fn []
+                       (let [symbols (await (vscode/commands.executeCommand "vscode.executeDocumentSymbolProvider" uri))]
+                         (and (pos? (count symbols))
+                              (some #(= "unused binding x" (.-message ^js %))
+                                    (vscode/languages.getDiagnostics uri)))))
+                      :timeout 60000
+                      :message (str "clojure-lsp didn't lint " file-path)))))
+
+(defn- greet-edit [file-path from to]
+  {:edits [{:type "replace"
+            :filePath file-path
+            :line 3
+            :targetLineText (str "(defn greet " from)
+            :newForm (str "(defn greet " to "\n  (let [x 1]\n    (str \"Hello, \" who)))")}]})
+
+(defn- ^:async test-edit-files-lint+ [socket]
+  (let [dir (.-fsPath mcp/workspace-uri)
+        a (path/join dir "tool_results_lint_a.clj")
+        b (path/join dir "tool_results_lint_b.clj")
+        file-of (fn [result file-path] (get-in result [:data :files (keyword file-path)]))
+        brought [{:line 3 :column 18 :severity "warning" :code "unused-binding" :message "unused binding w"}
+                 {:line 8 :column 3 :severity "error" :code "invalid-arity"
+                  :message "lint-target/greet is called with 1 arg but expects 2"}]]
+    (try
+      (let [_ (fs/writeFileSync a lint-target-content)
+            _ (fs/writeFileSync b lint-target-content)
+            _ (await (lint-in+ a))
+            _ (await (lint-in+ b))
+            added (await (mcp-call+ socket "clojure_edit_files" (greet-edit a "[who]" "[who w]")))
+            added-lm (await (lm-call+ "clojure_edit_files" (greet-edit b "[who]" "[who w]")))
+            removed (await (mcp-call+ socket "clojure_edit_files" (greet-edit a "[who w]" "[who]")))
+            removed-lm (await (lm-call+ "clojure_edit_files" (greet-edit b "[who w]" "[who]")))]
+        (testing "clojure_edit_files lint"
+          (is (= {:new-problems brought :resolved-problems []} (file-of added a))
+              "an edit that brings two problems reports them, one far from the edit")
+          (is (= (file-of added a) (file-of added-lm b))
+              "the same through the Language Model API")
+          (is (= {:new-problems [] :resolved-problems brought} (file-of removed a))
+              "an edit that resolves them reports them resolved")
+          (is (= (file-of removed a) (file-of removed-lm b))
+              "the same through the Language Model API")))
+      (finally
+        (doseq [file-path [a b]]
+          (when (fs/existsSync file-path)
+            (fs/unlinkSync file-path)))))))
+
 (defn- ^:async set-context-padding+
   "Sets `editor.lineContextResponsePadding` in the workspace to `value`, and waits
    until the setting reads `expected`."
@@ -429,7 +484,8 @@
             (await (test-clojuredocs-without-symbol+ socket))
             (await (test-output-log+ socket))
             (await (test-load-file+ socket session-key))
-            (await (test-edit-files+ socket))))
+            (await (test-edit-files+ socket))
+            (await (test-edit-files-lint+ socket))))
         (await (test-context-padding+ socket))
         (await (test-resource-templates+ socket session-key))
         (await (mcp/stop-mcp-session! socket)))

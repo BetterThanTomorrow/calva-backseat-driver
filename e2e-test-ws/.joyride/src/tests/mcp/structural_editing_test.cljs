@@ -618,6 +618,31 @@
       (is (string/includes? disk "(+ a b 1)"))
       (is (string/includes? disk "(defn batch-active")))))
 
+(defn- ^:async test-two-replaces-in-one-file+ [socket]
+  (let [file-path (path/join (.-fsPath mcp/workspace-uri) "structural_edit_two_replaces.clj")]
+    (try
+      (let [_ (fs/writeFileSync file-path "(ns two-replaces)\n\n(defn add-numbers\n  [a b]\n  (+ a b))\n\n(defn subtract-numbers\n  [a b]\n  (- a b))\n")
+            result (await (mcp/call-tool socket 140 "clojure_edit_files"
+                                         {:edits [{:type "replace"
+                                                   :filePath file-path
+                                                   :line 3
+                                                   :targetLineText "(defn add-numbers"
+                                                   :newForm "(defn add-numbers\n  [a b]\n  (+ a b 1))"}
+                                                  {:type "replace"
+                                                   :filePath file-path
+                                                   :line 7
+                                                   :targetLineText "(defn subtract-numbers"
+                                                   :newForm "(defn subtract-numbers\n  [a b]\n  (- a b 1))"}]}))
+            content (fs/readFileSync file-path "utf8")]
+        (testing "two replaces in one file"
+          (is (= "2/2 edits applied across 1 file" (:summary result))
+              "Both edits land")
+          (is (string/includes? content "(+ a b 1)") "The first edit is on disk")
+          (is (string/includes? content "(- a b 1)") "The second edit is on disk")))
+      (finally
+        (when (fs/existsSync file-path)
+          (fs/unlinkSync file-path))))))
+
 (deftest-async structural-editing-tests
   (try
     (let [{:keys [socket]} (await (mcp/start-mcp-session!))
@@ -640,6 +665,7 @@
       (await (test-active-editor-append-saves+ socket))
       (await (test-active-editor-pre-dirty-does-not-save+ socket))
       (await (test-active-editor-two-edit-batch+ socket))
+      (await (test-two-replaces-in-one-file+ socket))
       (await (mcp/stop-mcp-session! socket)))
     (catch :default e
       (js/console.error "[structural-edit] Error:" (.-message e) e)
