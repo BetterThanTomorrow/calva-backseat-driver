@@ -118,7 +118,10 @@
         results (into (if create-result [create-result] [])
                       (await (apply-edits+ (remove #{create} edits)
                                            (assoc edit-opts :editor/before-change before-change))))
-        noted (when-let [noting @!noted] (await noting))]
+        noted (when-let [noting @!noted]
+                (try
+                  (await noting)
+                  (catch :default _ nil)))]
     {:batch/edit-results results
      :batch/disk-matches-buffer? (await (editor/disk-matches-document? file-path))
      :batch/lint (await (file-lint+ watch file-path
