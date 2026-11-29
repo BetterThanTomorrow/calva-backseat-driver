@@ -112,7 +112,7 @@
                         (assoc (await (apply-single-edit+ create edit-opts)) :index (:index create)))
         created (when (:success create-result)
                   (await (lint-wait/created-lint+ watch file-path)))
-        [before-change !noted] (before-change-once watch file-path (and opened-by-edit? (not create)))
+        [before-change !noted] (before-change-once watch file-path (and opened-by-edit? (not created)))
         results (into (if create-result [create-result] [])
                       (await (apply-edits+ (remove #{create} edits)
                                            (assoc edit-opts :editor/before-change before-change))))
