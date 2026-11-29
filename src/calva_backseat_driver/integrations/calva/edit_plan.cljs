@@ -128,6 +128,12 @@
                        (string/trim code)
                        "\n")}))
 
+(defn line-shift
+  "Returns the line shift of an edit plan, as `lint` takes it: the plan's range, and how
+   many lines its text adds there."
+  [{[[start-line :as from] [end-line :as to]] :editor/range text :editor/text}]
+  [from to (- (count (re-seq #"\n" text)) (- end-line start-line))])
+
 ;; After the edit was applied
 
 (defn awaits-visibility?

@@ -79,7 +79,7 @@
       (some? actual-line-used)))
 
 (defn- reported-edit [edit-result]
-  (cond-> (dissoc edit-result :file-path)
+  (cond-> (dissoc edit-result :file-path :editor/line-shift)
     (true? (:saved edit-result)) (dissoc :saved)))
 
 (defn- file-result

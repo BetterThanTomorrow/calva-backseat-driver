@@ -119,9 +119,9 @@
             ^js vscode-document (:vscode-document form-data)
             was-dirty? (.-isDirty vscode-document)
             text-before (.getText vscode-document)
-            {:editor/keys [text] plan-range :editor/range} (edit-plan/edit-plan {:document/text text-before}
-                                                                                (range-as-data (first (:ranges-object form-data)))
-                                                                                edit)
+            {:editor/keys [text] plan-range :editor/range :as plan} (edit-plan/edit-plan {:document/text text-before}
+                                                                                         (range-as-data (first (:ranges-object form-data)))
+                                                                                         edit)
             effective-range (vscode-range plan-range)
             range-text (.getText vscode-document effective-range)
             edit-result (await (edit-replace-range vscode-document effective-range text))
@@ -130,6 +130,9 @@
                             {:text-before text-before
                              :identical-replace? (= range-text text)}))]
         (cond-> persist
+          (:success persist)
+          (assoc :editor/line-shift (edit-plan/line-shift plan))
+
           (and (:success persist) (not= line-number original-line-number))
           (assoc :actual-line-used line-number))))))
 

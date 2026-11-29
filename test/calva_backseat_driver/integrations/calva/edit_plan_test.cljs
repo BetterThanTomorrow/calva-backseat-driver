@@ -162,3 +162,17 @@
             :error nil}
            (edit-plan/saved-result {:editor/save-error nil}))
         "also when what it threw had no message")))
+
+(deftest the-line-shift
+  (is (= [[2 0] [4 9] 1]
+         (edit-plan/line-shift {:editor/range [[2 0] [4 9]]
+                                :editor/text "(defn add-numbers\n  \"Adds a and b\"\n  [a b]\n  (+ a b))"}))
+      "A replace that adds a line shifts the lines below it by one")
+  (is (= [[6 0] [6 0] 2]
+         (edit-plan/line-shift {:editor/range [[6 0] [6 0]]
+                                :editor/text "(def x 1)\n\n"}))
+      "An insert shifts the lines from its position by its lines")
+  (is (= [[2 0] [5 0] -3]
+         (edit-plan/line-shift {:editor/range [[2 0] [5 0]]
+                                :editor/text ""}))
+      "A removal shifts the lines below it up"))

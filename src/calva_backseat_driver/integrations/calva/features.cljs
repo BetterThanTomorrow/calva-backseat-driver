@@ -52,7 +52,9 @@
     {:batch/edit-results results
      :batch/disk-matches-buffer? (await (editor/disk-matches-document? file-path))
      :batch/lint (when landed?
-                   (lint/changes diagnostics-before diagnostics-after))}))
+                   (lint/changes diagnostics-before
+                                 diagnostics-after
+                                 (keep :editor/line-shift results)))}))
 
 (defn- ^:async apply-file-batches+
   "Apply the edits in `grouped`, a map from file path to its edits, one file after the
