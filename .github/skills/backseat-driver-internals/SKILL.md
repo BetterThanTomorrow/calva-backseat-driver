@@ -151,8 +151,8 @@ The stdio wrapper and the skill resources are in vscode-mcp (`vscode-mcp.stdio.w
   | rich_comments: forms_inside(comment ...) ≡ top_level
   | diagnostic_context: 21_line_window | line_numbers | → arrow_marker
   | bottom_to_top: multiple_edits_highest_line_first
-  | saving: awaits(applyEdit ∧ document.save) | :saved true when(VS_Code_saved_it)
-  |   unsaved_changes_before_edit → buffer_only(:saved false)
+  | saving: awaits(applyEdit ∧ document.save) | saved_edit → ¬listed_in(file_result :edits)
+  |   unsaved_changes_before_edit → buffer_only | listed(:saved false ∧ :note)
 ```
 
 ## Temporal Sequences

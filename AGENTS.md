@@ -170,7 +170,7 @@ The `clojure_edit_files` tool uses `targetLineText` (first line of target form) 
 - **Bracket balancing**: Parinfer-powered (`integrations/parinfer.cljs`)
 - **Rich Comment support**: Forms inside `(comment ...)` treated as top-level
 - **Diagnostic context**: On failure, returns 21-line context + remedy message
-- **Saving**: An edit to a file without unsaved changes is saved. The edit flow (`integrations/calva/editor.cljs`, `editor_persist.cljs`, `features.cljs`) awaits `applyEdit` and the document's save, so an edit is reported with `:saved true` when VS Code has saved it, with whatever takes part in the save, such as format on save. A file with unsaved changes keeps the edit in its buffer, with `:saved false`
+- **Saving**: An edit to a file without unsaved changes is saved. The edit flow (`integrations/calva/editor.cljs`, `editor_persist.cljs`, `features.cljs`) awaits `applyEdit` and the document's save, with whatever takes part in the save, such as format on save, before it reports. A saved edit isn't listed in the file's result. A file with unsaved changes keeps the edit in its buffer, and the file's result lists the edit with `:saved false` and a `:note`
 
 ### Critical: Bottom-to-Top Editing
 When making multiple edits, work from highest line number to lowest (line numbers shift down as you edit above).

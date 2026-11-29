@@ -38,7 +38,7 @@ Every task — implementing, debugging, planning, reviewing — follows this loo
 2. RESEARCH  → clojuredocs_info / clojure_symbol_info / clojure_evaluate_code (understand the functions)
 3. EXPLORE   → clojure_evaluate_code (test ideas in the REPL)
 4. BUILD UP  → clojure_evaluate_code (compose verified pieces)
-5. APPLY     → structural editing tools (edit files with verified code — check returned linter diagnostics)
+5. APPLY     → structural editing tools (edit files with verified code — check the problems the edits brought, in `new-problems`)
 6. VERIFY    → clojure_load_file / clojure_evaluate_code (load file or namespace, call functions) + the editor's diagnostics (Problems report, `get_errors` in Copilot)
 7. MONITOR   → clojure_repl_output_log (side effects, errors) + the editor's diagnostics (new warnings/errors)
 

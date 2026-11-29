@@ -339,7 +339,7 @@ Test the complete file editing lifecycle in batch calls:
 - After replace: Updated form replaces old one, preserving surrounding code
 - After delete: Form removed, no excessive blank lines
 - After REPL reload: All functions evaluate correctly — no compilation errors
-- Response contains `summary` field (e.g., `"1/1 edits applied across 1 files"`)
+- Response contains `summary` field (e.g., `"1/1 edits applied across 1 file"`)
 - Response contains `files` map with per-file results
 
 ### Active Editor Document
@@ -353,9 +353,9 @@ Test `clojure_edit_files` against the document that is the active text editor, n
 **Clean buffer**: Run replace, insert, and append, and one two-edit batch of replace plus append.
 
 **Validation points**:
-- Edit succeeds
-- Each edit reports `saved: true`
-- The file result reports `disk-matches-buffer?` true
+- Edit succeeds: the summary counts every edit as applied
+- The file result lists no edit with `saved: false`
+- The file result has no `disk-matches-buffer?`
 - After the edit, the active editor is still that file and `isDirty` is false
 - The new text is in the editor buffer and on disk, and those two texts are equal
 
@@ -364,7 +364,8 @@ Test `clojure_edit_files` against the document that is the active text editor, n
 2. Run one structural replace.
 
 **Validation points**:
-- Edit succeeds, `saved` is false, and the edit `note` mentions unsaved changes
+- Edit succeeds, and the file result lists the edit, by its `index`, with `saved: false` and a `note` that mentions unsaved changes
+- The file result reports `disk-matches-buffer?` false
 - The marker and the tool edit are both in the buffer
 - Disk is unchanged: the marker is not on disk, and the tool edit is not on disk
 - The buffer stays dirty
@@ -381,9 +382,9 @@ These tests validate the specific design goals of the batch tool:
 
 **Schema validation**: Send an edit with `type: "replace"` but missing `targetLineText`. Verify the response contains `validation-errors` and `error` field indicating no edits were applied.
 
-**Continue-on-failure**: Send a batch with one valid edit and one invalid edit (e.g., wrong `targetLineText`). Verify the valid edit succeeded and the invalid one has `success: false` with an error message — the tool did not abort the entire batch.
+**Continue-on-failure**: Send a batch with one valid edit and one invalid edit (e.g., wrong `targetLineText`). Verify the summary says `1/2` edits applied, and the file's `edits` lists the invalid one, by its `index`, with `success: false` and an error message — the tool did not abort the entire batch.
 
-**Per-file diagnostics**: After a successful edit, verify the response includes diagnostics for the modified file (showing current definitions/forms).
+**Per-file problems**: Make an edit that brings a clj-kondo problem (e.g., a call to an unresolved symbol). Verify the file result's `new-problems` lists it, with the line it is on after the edit. Then take the edit back and verify `resolved-problems` lists it, with the line it was on. If the file result has `lint-note` in place of the lists, report the note.
 
 **Create constraint**: Send two `create` edits for the same file in one batch. Verify schema validation rejects it ("at most one create per file").
 
@@ -624,7 +625,7 @@ When reporting results, cover only the sections that were tested.
 
 **Who-Tracking**: `other-whos-since-last` correctly tracks API-to-API interleaving. Parallel subagent contention produces non-empty tracking arrays.
 
-**Structural Editing**: Full create → append → insert → replace → delete → reload lifecycle completes. Post-edit diagnostics are accurate. REPL reload succeeds after definition order is correct. When the edited file is the active editor, a clean buffer reports `saved: true` and `disk-matches-buffer?` true, with `isDirty` false and buffer text equal to disk; an already-dirty buffer reports `saved` false, keeps the unsaved marker and the edit in the buffer, and leaves disk unchanged.
+**Structural Editing**: Full create → append → insert → replace → delete → reload lifecycle completes. An edit that brings a problem reports it in `new-problems`, and taking it back reports it in `resolved-problems`. REPL reload succeeds after definition order is correct. When the edited file is the active editor, a clean buffer lists no unsaved edit and no `disk-matches-buffer?`, with `isDirty` false and buffer text equal to disk; an already-dirty buffer lists the edit with `saved` false, reports `disk-matches-buffer?` false, keeps the unsaved marker and the edit in the buffer, and leaves disk unchanged.
 
 **Output Log**: Datalog queries return correct results across all query styles (pull, aggregation, predicates, parameterized `:in` clauses). Image capping: default `maxImages: 0` replaces data URIs with `<<image-N-capped>>` markers; explicit `maxImages > 0` returns images with `<<image-N>>` markers; plain results pass through unmodified.
 

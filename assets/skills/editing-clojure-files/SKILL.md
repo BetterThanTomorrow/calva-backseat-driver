@@ -127,7 +127,7 @@ Verification is mandatory after every batch:
 
 1. **Check problems first** — review current diagnostics (`get_errors` or REPL output); fix existing compilation problems before introducing new edits
 2. **Batch edits** — assemble all edits for the call with REPL-verified code
-3. **Check the problems** — read `new-problems` and `resolved-problems` in each file's result: the problems the edits brought, at the lines they are on now, and the problems they resolved, at the lines they were on. An empty list means none. In a hot-reload environment, also check the REPL output log for compile errors
+3. **Check the problems** — read `new-problems` and `resolved-problems` in each file's result: the problems the edits brought, at the lines they are on now, and the problems they resolved, at the lines they were on. An empty list means none. When a file result has `lint-note` in place of the lists, the note says why; when the lint isn't in yet, check the file's problems a little later with your harness or the editor's problems view. In a hot-reload environment, also check the REPL output log for compile errors
 4. **Reload** — `clojure_load_file` to confirm the file loads cleanly
 
 ## Error Recovery
