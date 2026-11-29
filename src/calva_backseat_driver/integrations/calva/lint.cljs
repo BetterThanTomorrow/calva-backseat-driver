@@ -2,8 +2,8 @@
   "What an edit did to a file's lint, as pure functions from the file's diagnostics, as
    data, to the problems a `clojure_edit_files` result reports. A diagnostic is a map with
    `:source`, `:code`, `:severity`, `:message` and a `:range` with positions from 0. A line
-   shift is `[from to delta]`: an edit's range in the text before the edits, as positions
-   `[line character]` from 0, and how many lines the edit added there.")
+   shift is `[from to delta]`: an edit's range in the text as the edit found it, as
+   positions `[line character]` from 0, and how many lines the edit added there.")
 
 (defn- lint-key [{:keys [code severity message]}]
   [code severity message])
@@ -13,16 +13,17 @@
 
 (defn- shifted-line
   "Returns the line, from 0, that the position `p` before the edits is on after them, or
-   nil when an edit replaced the text at `p`. The edits in a file are applied from the
-   bottom up, so every shift's range is in the text before the edits."
-  [line-shifts [line :as p]]
-  (reduce (fn [l [from to delta]]
-            (cond
-              (and (neg? (compare p to)) (not (neg? (compare p from)))) (reduced nil)
-              (not (neg? (compare p to))) (+ l delta)
-              :else l))
-          line
-          line-shifts))
+   nil when an edit replaced the text at `p`. `line-shifts` are in the order the edits
+   were applied."
+  [line-shifts p]
+  (some-> (reduce (fn [[line character :as position] [from to delta]]
+                    (cond
+                      (and (neg? (compare position to)) (not (neg? (compare position from)))) (reduced nil)
+                      (not (neg? (compare position to))) [(+ line delta) character]
+                      :else position))
+                  p
+                  line-shifts)
+          first))
 
 (defn- surplus
   "Returns the diagnostics in `from` that `against` lacks, counted by code, severity and

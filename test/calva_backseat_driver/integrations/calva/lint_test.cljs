@@ -80,7 +80,15 @@
          (lint/changes [(diagnostic 12 4 "unused-binding" "unused binding w")]
                        [(diagnostic 12 4 "unused-binding" "unused binding w")]
                        [[[10 0] [14 3] 1]]))
-      "A problem inside a replaced form that is there after it too is neither new nor resolved"))
+      "A problem inside a replaced form that is there after it too is neither new nor resolved")
+  (is (= [{:line 13 :column 5 :severity :warning :code "unused-binding" :message "unused binding t"}]
+         (:new-problems (lint/changes [(diagnostic 10 4 "unused-binding" "unused binding t")
+                                       (diagnostic 12 6 "unused-binding" "unused binding t")]
+                                      [(diagnostic 12 4 "unused-binding" "unused binding t")
+                                       (diagnostic 13 4 "unused-binding" "unused binding t")
+                                       (diagnostic 14 6 "unused-binding" "unused binding t")]
+                                      [[[9 0] [9 0] 2] [[11 0] [13 5] 0]])))
+      "An insert and a replace on one line: the replace's range is in the text after the insert"))
 
 (defn- run-wait
   "Steps `step-fn` through time from `start`, the way the wait's shell does, answering
