@@ -163,9 +163,12 @@ jobs:
       - name: Install node dependencies
         run: npm install
 
-      - name: Setup Babashka
+      # clojure-lsp needs the Clojure CLI to look up the test workspace's classpath, and
+      # without it never lints a file. The lint cases in tool_results_test.cljs wait for it.
+      - name: Install Babashka and the Clojure CLI
         uses: DeLaGuardo/setup-clojure@13.6.0
         with:
+          cli: latest
           bb: latest
 
       - name: Run E2E Tests Linux
