@@ -81,3 +81,117 @@
                        [(diagnostic 12 4 "unused-binding" "unused binding w")]
                        [[[10 0] [14 3] 1]]))
       "A problem inside a replaced form that is there after it too is neither new nor resolved"))
+
+(defn- run-wait
+  "Steps `step-fn` through time from `start`, the way the wait's shell does, answering
+   each request for symbols with `(answer asked-at)`. Returns `[next time]` for the step
+   that ends the wait."
+  [step-fn seen start answer]
+  (loop [now start
+         seen seen
+         n 0]
+    (let [{:lint-wait/keys [next wake-at]} (step-fn (assoc seen :lint-wait/now now))
+          events (concat (:lint-wait/publishes seen) (keep :at (:lint-wait/answers seen)))]
+      (cond
+        (> n 100) [:runaway now]
+        (= :ask-symbols next) (recur now
+                                     (update seen :lint-wait/answers (fnil conj []) (assoc (answer now) :asked-at now))
+                                     (inc n))
+        (= :wait next) (recur (apply min wake-at (filter #(> % now) events)) seen (inc n))
+        :else [next now]))))
+
+(def ^:private edit-seen
+  {:lint-wait/deadline 2000 :lint-wait/change-count 1 :lint-wait/lint-empty? false
+   :lint-wait/line-count 13 :lint-wait/first-change-at 0 :lint-wait/last-save-at 30
+   :lint-wait/first-edit-after-opening? false :lint-wait/publishes []})
+
+(defn- answered-at [t symbol-count]
+  (fn [_asked-at] {:at t :symbol-count symbol-count}))
+
+(defn- answered-after [ms symbol-count]
+  (fn [asked-at] {:at (+ asked-at ms) :symbol-count symbol-count}))
+
+(deftest edit-wait-first-edit-after-opening
+  (is (= [:lint-in 234]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true
+                                         :lint-wait/publishes [184 1520] :lint-wait/all-replaced-at 184)
+                   30 (answered-after 1 3)))
+      "A small file: in 50 ms after the publish that replaced the lint")
+  (is (= [:lint-in 768]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/line-count 4902
+                                         :lint-wait/publishes [718 2120] :lint-wait/all-replaced-at 718)
+                   30 (answered-after 24 384)))
+      "A 4902-line file: the answer comes at once, and the publish 700 ms later")
+  (is (= [:lint-in 280]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true
+                                         :lint-wait/publishes [180 230] :lint-wait/all-replaced-at 230)
+                   30 (answered-after 1 3)))
+      "Two servers: in when the second one has replaced its lint too")
+  (is (= [:lint-in 310]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/change-count 2
+                                         :lint-wait/publishes [180 260] :lint-wait/all-replaced-at 180)
+                   30 (answered-after 9 3)))
+      "Two changes: after the first publish, the symbols are asked for again, and the publish after the answer counts"))
+
+(deftest edit-wait-first-edit-in-a-file-without-lint
+  (is (= [:lint-in 500]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true)
+                   30 (answered-after 1 3)))
+      "No publish can be seen, so the wait ends at the clean wait")
+  (is (= [:lint-in 1770.6]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
+                                         :lint-wait/line-count 4902)
+                   30 (answered-after 1 384)))
+      "The clean wait grows with the file")
+  (is (= [:lint-in 240]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
+                                         :lint-wait/publishes [190])
+                   30 (answered-after 1 3)))
+      "A publish that brings problems is seen"))
+
+(deftest edit-wait-later-edits
+  (is (= [:lint-in 209]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [159 1450]) 30 (answered-at 101 3)))
+      "The publish 58 ms after the answer")
+  (is (= [:lint-in 1242]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/line-count 4902 :lint-wait/last-save-at 60
+                                         :lint-wait/publishes [889 2072])
+                   60 (answered-at 942 384)))
+      "The publish came before the answer, so the lint is in 300 ms after it")
+  (is (= [:lint-in 750]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [700]) 30 (answered-after 5 384)))
+      "An answer at once with no publish before it, as after a clojure-lsp restart, waits for the publish")
+  (is (= [:lint-in 209]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [159]) 30 (answered-at 101 0)))
+      "No symbols in a file with lint, such as one without an ns form, still waits for the lint"))
+
+(deftest edit-wait-without-the-lint
+  (is (= [:no-clojure-lsp 30]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/lint-empty? true) 30 (answered-after 1 0)))
+      "No symbols and no lint: no clojure-lsp answered")
+  (is (= [:lint-late 2000]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/line-count 12131 :lint-wait/publishes [7008 16296])
+                   30 (answered-at 6979 900)))
+      "A 12131-line file runs out of time"))
+
+(deftest opening-wait
+  (let [seen {:lint-wait/deadline 2000 :lint-wait/opened-at 0 :lint-wait/lint-empty? false :lint-wait/publishes []}]
+    (is (= [:lint-in 533]
+           (run-wait lint/opening-step (assoc seen :lint-wait/publishes [483] :lint-wait/all-replaced-at 483)
+                     0 (answered-at 421 384)))
+        "In 50 ms after the opened text's publish replaced the lint")
+    (is (= [:lint-in 315]
+           (run-wait lint/opening-step (assoc seen :lint-wait/lint-empty? true) 0 (answered-at 15 2)))
+        "A file without lint: in 300 ms after the answer")
+    (is (= [:no-clojure-lsp 0]
+           (run-wait lint/opening-step (assoc seen :lint-wait/lint-empty? true) 0 (answered-at 1 0)))
+        "No symbols and no lint: no clojure-lsp answered")))
+
+(deftest file-lint-of-an-outcome
+  (is (= {:new-problems [] :resolved-problems []}
+         (lint/file-lint :lint-in [] [] []))
+      "The lint is in")
+  (is (contains? (lint/file-lint :lint-late [] [] []) :lint-note)
+      "The lint isn't in")
+  (is (contains? (lint/file-lint :no-clojure-lsp [] [] []) :lint-note)
+      "No clojure-lsp answered"))
