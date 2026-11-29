@@ -100,51 +100,77 @@
   [[[start-line start-character] [end-line end-character]]]
   (vscode/Range. start-line start-character end-line end-character))
 
+(defn- ^:async planned-form-edit+
+  "Returns the edit plan for `edit`, with the document it is for and the document's
+   state when the plan was made."
+  [{:editor/keys [file-path line-number ranges-fn-key] :as edit}]
+  (let [form-data (await (get-ranges-form-data-by-line file-path line-number ranges-fn-key))
+        ^js vscode-document (:vscode-document form-data)
+        text-before (.getText vscode-document)
+        plan (edit-plan/edit-plan {:document/text text-before}
+                                  (range-as-data (first (:ranges-object form-data)))
+                                  edit)
+        effective-range (vscode-range (:editor/range plan))]
+    {:edit/document vscode-document
+     :edit/version (.-version vscode-document)
+     :edit/was-dirty? (.-isDirty vscode-document)
+     :edit/text-before text-before
+     :edit/plan plan
+     :edit/range effective-range
+     :edit/identical-replace? (= (.getText vscode-document effective-range) (:editor/text plan))}))
+
+(defn- ^:async apply-planned-edit+
+  "Replaces the planned range in the document, and saves it as `persist-edit-result+`
+   decides."
+  [{:edit/keys [document was-dirty? text-before plan range identical-replace?]}]
+  (let [edit-result (await (edit-replace-range document range (:editor/text plan)))]
+    (await (editor-persist/persist-edit-result+
+            document was-dirty? edit-result
+            {:text-before text-before
+             :identical-replace? identical-replace?}))))
+
 (defn ^:async apply-form-edit+
   "Apply a form edit, calling the edit's `before-change`, when given, before the file's
-   text changes. Assumes targeting is already validated."
-  [{:editor/keys [file-path line-number original-line-number new-form ranges-fn-key before-change] :as edit}]
+   text changes. Returns `{:editor/retarget? true}`, with nothing applied, when the
+   file's text changed while `before-change` waited. Assumes targeting is already
+   validated."
+  [{:editor/keys [line-number original-line-number new-form before-change] :as edit}]
   (let [validation-result (parinfer/validate-brackets new-form)]
     (if-not (:valid? validation-result)
       (assoc validation-result :success false :saved false)
-      (let [form-data (await (get-ranges-form-data-by-line file-path line-number ranges-fn-key))
-            ^js vscode-document (:vscode-document form-data)
-            was-dirty? (.-isDirty vscode-document)
-            text-before (.getText vscode-document)
-            {:editor/keys [text] plan-range :editor/range :as plan} (edit-plan/edit-plan {:document/text text-before}
-                                                                                         (range-as-data (first (:ranges-object form-data)))
-                                                                                         edit)
-            effective-range (vscode-range plan-range)
-            range-text (.getText vscode-document effective-range)
-            identical-replace? (= range-text text)
+      (let [{:edit/keys [document version plan identical-replace?] :as planned} (await (planned-form-edit+ edit))
             _ (when (and before-change (not identical-replace?))
-                (await (before-change)))
-            edit-result (await (edit-replace-range vscode-document effective-range text))
-            persist (await (editor-persist/persist-edit-result+
-                            vscode-document was-dirty? edit-result
-                            {:text-before text-before
-                             :identical-replace? identical-replace?}))]
-        (cond-> persist
-          (:success persist)
-          (assoc :editor/line-shift (edit-plan/line-shift plan))
+                (await (before-change)))]
+        (if (not= version (.-version ^js document))
+          {:editor/retarget? true}
+          (let [persist (await (apply-planned-edit+ planned))]
+            (cond-> persist
+              (:success persist)
+              (assoc :editor/line-shift (edit-plan/line-shift plan))
 
-          (and (:success persist) (not= line-number original-line-number))
-          (assoc :actual-line-used line-number))))))
+              (and (:success persist) (not= line-number original-line-number))
+              (assoc :actual-line-used line-number))))))))
 
 (defn ^:async apply-form-edit-by-line-with-text-targeting
   "Apply a form edit by line number with text-based targeting for better accuracy.
    Searches for target-line text within a configurable window around the specified line number.
-   For insertions, the new form is inserted before the targeted form."
+   For insertions, the new form is inserted before the targeted form. When the file
+   changed while the edit waited for its lint, the edit is targeted again, once."
   [opts]
   (or (edit-plan/input-error opts)
       (try
-        (let [targeting (await (resolve-edit-target+ opts))]
-          (if-not (:resolved? targeting)
-            (:result targeting)
-            (await (apply-form-edit+
-                    (assoc opts
-                           :editor/line-number (:line-number targeting)
-                           :editor/original-line-number (:editor/line-number opts))))))
+        (loop [attempts-left 2]
+          (let [targeting (await (resolve-edit-target+ opts))
+                result (if (:resolved? targeting)
+                         (await (apply-form-edit+
+                                 (assoc opts
+                                        :editor/line-number (:line-number targeting)
+                                        :editor/original-line-number (:editor/line-number opts))))
+                         (:result targeting))]
+            (cond
+              (not (:editor/retarget? result)) result
+              (> attempts-left 1) (recur (dec attempts-left))
+              :else edit-plan/file-changed-result)))
         (catch :default e {:success false :saved false :error (.-message e)}))))
 
 #_{:clojure-lsp/ignore [:clojure-lsp/unused-public-var]}
@@ -236,6 +262,7 @@
       (assoc validation-result :saved false)
       (try
         (let [uri (vscode/Uri.file file-path)
+              _ (when before-change (await (before-change)))
               ^js vscode-document (await (vscode/workspace.openTextDocument uri))
               was-dirty? (.-isDirty vscode-document)
               text-before (.getText vscode-document)
@@ -243,7 +270,6 @@
               edit (vscode/TextEdit.insert (vscode/Position. end-line end-character) text)
               workspace-edit (vscode/WorkspaceEdit.)
               _ (.set workspace-edit uri #js [edit])
-              _ (when before-change (await (before-change)))
               edit-result (await (vscode/workspace.applyEdit workspace-edit))
               persist (await (editor-persist/persist-edit-result+
                               vscode-document was-dirty? edit-result

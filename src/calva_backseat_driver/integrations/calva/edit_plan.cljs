@@ -175,3 +175,9 @@
 
     :else
     {:success true :saved false :note save-failed-note}))
+
+(def file-changed-result
+  "The result for an edit whose file changed, twice, while the edit was being made."
+  {:success false
+   :saved false
+   :error "The file changed while the edit was being made, so the edit wasn't applied. Read the file and try the edit again."})
