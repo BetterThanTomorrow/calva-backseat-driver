@@ -208,7 +208,7 @@ The `clojure_evaluate_code` tool supports evaluator identity tracking.
 - `result`: Evaluation result
 - `ns`: Namespace after evaluation
 - `who`: Echo of the evaluator identity
-- `other-whos-since-last`: Array of other evaluator slugs that evaluated since this evaluator's last eval
+- `other-whos-since-last`: Array of other evaluator slugs that evaluated since this evaluator's last eval; absent when there are none
 - `notes`: Array of informational messages (includes other-evaluator alerts)
 - `stdout`, `stderr`: Captured output
 - `session-key`: Echo of the session key
@@ -228,7 +228,7 @@ The `clojure_evaluate_code` tool supports evaluator identity tracking.
 
 The simplest who-tracking verification — uses only Backseat Driver's eval tool and subagents, no Joyride needed.
 
-**Step 1 — Baseline**: Evaluate as `"smoke-tester"` via Backseat Driver tool. Note the `other-whos-since-last` (likely empty).
+**Step 1 — Baseline**: Evaluate as `"smoke-tester"` via Backseat Driver tool. Note whether the response has `other-whos-since-last` (likely not).
 
 **Step 2 — Parallel subagent evals**: Launch 2+ `bd-tester` subagents in parallel, each with a distinct `who` (e.g., `"who-test-a"`, `"who-test-b"`). Each subagent evaluates a simple expression via the REPL.
 
@@ -246,7 +246,7 @@ Expect `"smoke-tester"`, `"who-test-a"`, and `"who-test-b"` all present.
 
 Test pure API-to-API tracking (UI eval tracking is a known Calva limitation):
 
-**Step 1 — Baseline**: Evaluate as `"smoke-tester"` via Backseat Driver tool. Expect empty `other-whos-since-last`.
+**Step 1 — Baseline**: Evaluate as `"smoke-tester"` via Backseat Driver tool. Expect no `other-whos-since-last` in the response.
 
 **Step 2 — Interleave via Joyride**: Use Joyride to evaluate via the Calva API with a different `who`:
 ```clojure
@@ -270,7 +270,7 @@ Launch 3+ `bd-tester` subagents in parallel, each with a distinct `who` slug, al
 
 **Procedure**: Launch `bd-tester` subagents in parallel (not sequentially). Pass each a task like:
 
-> Evaluate 3-5 expressions in the `user` namespace via the `clj` session using `who` = `"parallel-<x>"`. For each evaluation, record the `other-whos-since-last` array from the response. Return your `who` slug and all recorded `other-whos-since-last` arrays, with brief reasoning about how the arrays changed with each eval.
+> Evaluate 3-5 expressions in the `user` namespace via the `clj` session using `who` = `"parallel-<x>"`. For each evaluation, record the `other-whos-since-last` array from the response. A response without `other-whos-since-last` means nobody else evaluated since your last evaluation: record that as none. Return your `who` slug and all recorded `other-whos-since-last` arrays, with brief reasoning about how the arrays changed with each eval.
 
 Use distinct slugs: `"parallel-a"`, `"parallel-b"`, `"parallel-c"`, etc.
 
@@ -633,7 +633,7 @@ When reporting results, cover only the sections that were tested.
 
 **Bracket Balancer**: Balanced code recognized, unbalanced code auto-fixed, malformed code produces clear error.
 
-**Load File**: File loads successfully in clj and bb sessions. Default routing works without explicit session key. Post-load functions are callable. Missing file produces clear error. Who attribution behavior is documented.
+**Load File**: File loads successfully in clj and bb sessions. Post-load functions are callable. Missing file produces clear error. Who attribution behavior is documented.
 
 **Legacy Calva**: Graceful degradation — informative feedback, no crashes.
 
