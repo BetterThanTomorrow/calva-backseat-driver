@@ -6,6 +6,6 @@
         thheller/shadow-cljs {:mvn/version "3.5.14"}
         io.github.pez/baldr {:mvn/version "1.0.9"}
         io.github.betterthantomorrow/vscode-mcp {:git/url "https://github.com/BetterThanTomorrow/vscode-mcp.git"
-                                                 :git/sha "3551f214d8bcaee677d3081486fd62135bf13e4d"}}
+                                                 :git/sha "f74f990a8e770db7a4be2b4cb9b21573070f62d2"}}
  :aliases {:local-dev {:override-deps {io.github.betterthantomorrow/vscode-mcp {:local/root "../vscode-mcp"}}}
            :e2e-test-joyride {:extra-deps {joyride/workspace {:local/root "e2e-test-ws/.joyride"}}}}}
