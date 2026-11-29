@@ -1,6 +1,6 @@
 # Calva Backseat Driver - The Loop
 
-Backseat Driver is built around a unidirectional action/effect loop, following the Uniflow idea: actions decide, effects execute, and the loop is the only writer of the state. For the idea itself, load the Uniflow skill (`uniflow`). [Replicant TodoMVC](https://github.com/anteoas/replicant-todomvc) is where Uniflow was invented. This page covers what is particular to Backseat Driver's loop.
+Backseat Driver is built around a unidirectional action/effect loop, following the Uniflow idea: actions decide, effects execute, and the loop is the only writer of the state. For the idea itself, and for what holds in any program without a view, load the **uniflow** skill, in the uniflow plugin, and its reference Uniflow without a view. [Replicant TodoMVC](https://github.com/anteoas/replicant-todomvc) is where Uniflow was invented. This page covers what is particular to Backseat Driver's loop.
 
 The loop lives in the project source, in [`event_handler.cljs`](../src/calva_backseat_driver/event_handler.cljs), so it can evolve with the extension. vscode-mcp runs its server's lifecycle on a copy of it, `vscode-mcp.event-handler`, the same text apart from the namespace name, so a change to one goes to the other.
 
