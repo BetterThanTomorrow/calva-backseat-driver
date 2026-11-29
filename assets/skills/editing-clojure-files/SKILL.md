@@ -21,7 +21,7 @@ Structural editing tools operate on whole top-level forms — they read, transfo
 
 | Metric | Target |
 |--------|--------|
-| Function length |
+| Function length | **Under 25 lines** |
 | Nesting depth | **Under 4 levels** |
 | Cyclomatic complexity | **Under 9 branches** |
 
