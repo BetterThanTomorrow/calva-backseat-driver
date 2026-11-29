@@ -45,14 +45,15 @@
                (conj acc (assoc result :index (:index edit))))))))
 
 (defn- ^:async note-before-change+
-  "Waits for the lint of a file the edit flow opened, then notes the file's diagnostics
-   and document version, and marks its diagnostics, before its first change."
+  "Opens the file, waits for its lint when the edit flow is the one opening it, then
+   notes the file's diagnostics and document version, and arms the mark for its first
+   change."
   [watch file-path opened-by-edit?]
-  (let [opening (when opened-by-edit?
+  (let [{:document/keys [version]} (await (lint-wait/document-facts+ file-path))
+        opening (when opened-by-edit?
                   (await (lint-wait/opened-lint+ watch)))
-        diagnostics (await (editor/get-diagnostics-for-file file-path))
-        {:document/keys [version]} (await (lint-wait/document-facts+ file-path))]
-    (lint-wait/mark! watch :first-change)
+        diagnostics (await (editor/get-diagnostics-for-file file-path))]
+    (lint-wait/arm-mark! watch :first-change)
     {:before/diagnostics diagnostics
      :before/version version
      :before/opening opening}))
@@ -72,7 +73,8 @@
    wait, and resolves to how the wait ended."
   [watch file-path {:before/keys [version opening]} first-edit-after-opening?]
   (let [changes (lint-wait/changes-since watch :first-change)
-        opening-ms (or (:opening/ms opening) 0)
+        {:opening/keys [ms answer-ms]} opening
+        opening-ms (or ms 0)
         {:document/keys [line-count]} (await (lint-wait/document-facts+ file-path))
         now (js/Date.now)]
     (await (lint-wait/edited-lint+
@@ -82,7 +84,7 @@
              :lint-wait/change-count (count changes)
              :lint-wait/lint-empty? (lint-wait/marked-empty? watch :first-change)
              :lint-wait/line-count line-count
-             :lint-wait/opening-ms opening-ms
+             :lint-wait/opening-answer-ms answer-ms
              :lint-wait/first-change-at (first changes)
              :lint-wait/last-save-at now}))))
 

@@ -38,6 +38,18 @@
                      mark
                      (assoc mark :mark/replaced-at now))))))
 
+(defn- record-change
+  "Notes a change of the file's text, and takes the armed marks with the diagnostics the
+   file has at this first change after they were armed."
+  [state now]
+  (-> state
+      (update :watch/changes conj now)
+      (update :watch/marks update-vals
+              (fn [{:mark/keys [armed? at] :as mark}]
+                (if (and armed? (not at))
+                  (assoc mark :mark/objects (:watch/objects state) :mark/at now)
+                  mark)))))
+
 (defn- record-publish [state objects now]
   (-> state
       (assoc :watch/objects objects)
@@ -78,7 +90,7 @@
        (fn [^js e]
          (when (and (same-uri? uri (.. e -document -uri))
                     (pos? (.. e -contentChanges -length)))
-           (swap! !state update :watch/changes conj (js/Date.now)))))]}))
+           (swap! !state record-change (js/Date.now)))))]}))
 
 (defn stop!
   "Stops the watch."
@@ -87,12 +99,11 @@
   (doseq [^js d disposables]
     (.dispose d)))
 
-(defn mark!
-  "Marks the diagnostics the file has now as `mark-name`."
+(defn arm-mark!
+  "Arms the mark `mark-name`, to be taken with the diagnostics the file has at the next
+   change of its text."
   [{:watch/keys [!state]} mark-name]
-  (swap! !state (fn [state]
-                  (assoc-in state [:watch/marks mark-name] {:mark/objects (:watch/objects state)
-                                                            :mark/at (js/Date.now)}))))
+  (swap! !state assoc-in [:watch/marks mark-name] {:mark/armed? true}))
 
 (defn changes-since
   "Returns when the file's text changed since `mark-name` was marked, as times in ms, or
@@ -111,9 +122,10 @@
       (.then count (constantly 0))))
 
 (defn- wait+
-  "Resolves to `:lint-in`, `:lint-late` or `:no-clojure-lsp`, waiting as `step-fn`, a
-   wait rule in `lint`, says. The rule gets `seen`, the publishes, the answers to its
-   requests for symbols, and when the diagnostics at `mark-name` had all been replaced."
+  "Resolves to how the wait ended, `:lint-wait/next` being `:lint-in`, `:lint-late` or
+   `:no-clojure-lsp`, and the answers to its requests for symbols, waiting as `step-fn`,
+   a wait rule in `lint`, says. The rule gets `seen`, the publishes, the answers, and
+   when the diagnostics at `mark-name` had all been replaced."
   [{:watch/keys [uri !state !on-publish]} step-fn mark-name seen]
   (js/Promise.
    (fn [resolve]
@@ -142,28 +154,33 @@
                          :wait (reset! !timer (js/setTimeout step! (- wake-at now)))
                          (do (reset! !done? true)
                              (reset! !on-publish nil)
-                             (resolve next))))))]
+                             (resolve {:lint-wait/next next
+                                       :lint-wait/answers @!answers}))))))]
        (reset! !on-publish step!)
        (step!)))))
 
 (defn ^:async opened-lint+
   "Waits for the lint of the text the edit flow opened, and resolves to how the wait
-   ended, `:opening/outcome`, and how long it took, `:opening/ms`."
+   ended, `:opening/outcome`, how long it took, `:opening/ms`, and how long clojure-lsp
+   took to answer for the opened text, `:opening/answer-ms`."
   [{:watch/keys [!state] :as watch}]
   (let [started (js/Date.now)
         {:watch/keys [started-at marks]} @!state
-        outcome (await (wait+ watch lint/opening-step :opening
-                              {:lint-wait/deadline (+ started lint/wait-ms)
-                               :lint-wait/opened-at started-at
-                               :lint-wait/lint-empty? (empty? (get-in marks [:opening :mark/objects]))}))]
-    {:opening/outcome outcome
-     :opening/ms (- (js/Date.now) started)}))
+        {:lint-wait/keys [next answers]}
+        (await (wait+ watch lint/opening-step :opening
+                      {:lint-wait/deadline (+ started lint/wait-ms)
+                       :lint-wait/opened-at started-at
+                       :lint-wait/lint-empty? (empty? (get-in marks [:opening :mark/objects]))}))
+        {:keys [asked-at at]} (first answers)]
+    {:opening/outcome next
+     :opening/ms (- (js/Date.now) started)
+     :opening/answer-ms (when at (- at asked-at))}))
 
-(defn edited-lint+
+(defn ^:async edited-lint+
   "Waits for the lint of the edited text, from `seen`, as `lint/edit-step` takes it, and
    resolves to how the wait ended."
   [watch seen]
-  (wait+ watch lint/edit-step :first-change seen))
+  (:lint-wait/next (await (wait+ watch lint/edit-step :first-change seen))))
 
 (defn ^:async document-facts+
   "Resolves to the open document's VS Code version and line count, for the file at
