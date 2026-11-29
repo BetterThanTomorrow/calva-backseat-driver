@@ -90,22 +90,33 @@
                                       [[[9 0] [9 0] 2] [[11 0] [13 5] 0]])))
       "An insert and a replace on one line: the replace's range is in the text after the insert"))
 
+(defn- seen-by
+  "Returns `seen` as the wait's shell has it at `now`: the publishes, the time every
+   object was replaced, and the answers that have come by then."
+  [seen asks now]
+  (let [{:lint-wait/keys [publishes all-replaced-at]} seen]
+    (assoc seen
+           :lint-wait/now now
+           :lint-wait/publishes (filterv #(<= % now) publishes)
+           :lint-wait/all-replaced-at (when (and all-replaced-at (<= all-replaced-at now)) all-replaced-at)
+           :lint-wait/answers (mapv (fn [{:keys [at] :as ask}]
+                                      (if (and at (<= at now)) ask (select-keys ask [:asked-at])))
+                                    asks))))
+
 (defn- run-wait
   "Steps `step-fn` through time from `start`, the way the wait's shell does, answering
-   each request for symbols with `(answer asked-at)`. Returns `[next time]` for the step
-   that ends the wait."
+   each request for symbols with `(answer asked-at)`, an answer that comes at its `:at`.
+   Returns `[next time]` for the step that ends the wait."
   [step-fn seen start answer]
   (loop [now start
-         seen seen
+         asks []
          n 0]
-    (let [{:lint-wait/keys [next wake-at]} (step-fn (assoc seen :lint-wait/now now))
-          events (concat (:lint-wait/publishes seen) (keep :at (:lint-wait/answers seen)))]
+    (let [{:lint-wait/keys [next wake-at]} (step-fn (seen-by seen asks now))
+          events (concat (:lint-wait/publishes seen) (keep :at asks) (keep :lint-wait/all-replaced-at [seen]))]
       (cond
         (> n 100) [:runaway now]
-        (= :ask-symbols next) (recur now
-                                     (update seen :lint-wait/answers (fnil conj []) (assoc (answer now) :asked-at now))
-                                     (inc n))
-        (= :wait next) (recur (apply min wake-at (filter #(> % now) events)) seen (inc n))
+        (= :ask-symbols next) (recur now (conj asks (assoc (answer now) :asked-at now)) (inc n))
+        (= :wait next) (recur (apply min wake-at (filter #(> % now) events)) asks (inc n))
         :else [next now]))))
 
 (def ^:private edit-seen
@@ -142,20 +153,25 @@
       "Two changes: after the first publish, the symbols are asked for again, and the publish after the answer counts"))
 
 (deftest edit-wait-first-edit-in-a-file-without-lint
-  (is (= [:lint-in 500]
+  (is (= [:lint-in 531]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true)
                    30 (answered-after 1 3)))
-      "No publish can be seen, so the wait ends at the clean wait")
+      "No publish can be seen, so the wait ends at the clean wait, counted from the answer")
   (is (= [:lint-late 2000]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true)
                    30 (fn [_] {:at nil :symbol-count nil})))
       "Without an answer from clojure-lsp, the clean wait doesn't end the wait")
-  (is (= [:lint-in 1230]
+  (is (= [:lint-in 1050]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
+                                         :lint-wait/publishes [1000])
+                   30 (answered-at 900 3)))
+      "A late answer from a busy clojure-lsp starts the clean wait, so a publish after it is seen")
+  (is (= [:lint-in 1261]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
                                          :lint-wait/opening-answer-ms 410)
                    30 (answered-after 1 3)))
       "The clean wait follows how long clojure-lsp took to answer for the opened text")
-  (is (= [:lint-in 1770.6]
+  (is (= [:lint-in 1801.6]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
                                          :lint-wait/line-count 4902)
                    30 (answered-after 1 384)))
@@ -185,13 +201,13 @@
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [130 190] :lint-wait/all-replaced-at 190)
                    30 (answered-at 100 3)))
       "Two servers: in after the second one has replaced its lint, not after the first one's settles")
-  (is (= [:lint-in 90]
-         (run-wait lint/edit-step (assoc edit-seen :lint-wait/lint-empty? true :lint-wait/publishes [40])
+  (is (= [:lint-in 331]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/lint-empty? true :lint-wait/publishes [25])
                    30 (answered-at 31 0)))
       "No symbols for a file without lint, but a publish was seen: clojure-lsp answered"))
 
 (deftest edit-wait-without-the-lint
-  (is (= [:no-clojure-lsp 30]
+  (is (= [:no-clojure-lsp 31]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/lint-empty? true) 30 (answered-after 1 0)))
       "No symbols and no lint: no clojure-lsp answered")
   (is (= [:lint-late 2000]
@@ -208,7 +224,7 @@
     (is (= [:lint-in 315]
            (run-wait lint/opening-step (assoc seen :lint-wait/lint-empty? true) 0 (answered-at 15 2)))
         "A file without lint: in 300 ms after the answer")
-    (is (= [:no-clojure-lsp 0]
+    (is (= [:no-clojure-lsp 1]
            (run-wait lint/opening-step (assoc seen :lint-wait/lint-empty? true) 0 (answered-at 1 0)))
         "No symbols and no lint: no clojure-lsp answered")))
 

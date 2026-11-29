@@ -171,15 +171,16 @@
 (defn- first-edit-step
   "Waits for every object the file had at the first change to be replaced, or for the
    first publish when it had none, then settles. A file without lint stays without lint
-   unseen, so once clojure-lsp has answered, its wait also ends at the clean wait. More
-   changes go on to the symbols."
+   unseen, so its wait also ends at the clean wait, counted from clojure-lsp's answer
+   when that came after the first change. More changes go on to the symbols."
   [{:lint-wait/keys [change-count lint-empty? line-count opening-answer-ms first-change-at
                      publishes all-replaced-at answers] :as seen}]
   (let [p1 (if lint-empty? (first-after publishes first-change-at) all-replaced-at)
-        answered? (:at (first answers))
+        answered-at (:at (first answers))
         in-at (cond
                 p1 (in-after publishes p1)
-                (and lint-empty? answered?) (+ first-change-at (clean-wait-ms line-count opening-answer-ms)))]
+                (and lint-empty? answered-at) (+ (max first-change-at answered-at)
+                                                 (clean-wait-ms line-count opening-answer-ms)))]
     (cond
       (not in-at) {}
       (= 1 change-count) {:lint-wait/wake-at in-at}
