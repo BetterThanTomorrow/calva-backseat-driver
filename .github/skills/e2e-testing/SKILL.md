@@ -28,6 +28,10 @@ bb run-e2e-tests-ws --local --vscode-executable /Applications/Cursor.app/Content
 
 `tests/mcp/cursor_test.cljs` runs only where the editor has Cursor's registration API. The cases in `tests/mcp/tool_results_test.cljs` that go through the Language Model API run only where `vscode.lm.tools` has tools, which Cursor doesn't. Each logs a line when it skips.
 
+### Tests That Depend on clojure-lsp
+
+The edit lint cases in `tests/mcp/tool_results_test.cljs` (`test-edit-files-lint+`) wait up to 60 s for clojure-lsp to lint their two files, and fail with `clojure-lsp didn't lint <file>` when it doesn't. They are the only cases that need clojure-lsp's lint. clojure-lsp looks up the test workspace's classpath (`e2e-test-ws/deps.edn`) with the Clojure CLI, and lints in under a second when the CLI is on the PATH. In a fresh workspace without the CLI it starts, but never lints a file. Once a run with the CLI has cached the classpath in the workspace's `.lsp/.cache`, clojure-lsp works without the CLI too, so a missing CLI can go unnoticed on a machine that has run the tests before. The container image (`e2e-test-ws/Dockerfile`) and the e2e job in `.github/workflows/build-and-test.yml` install the Clojure CLI, and a `--local` run uses the machine's own.
+
 ### When a Run Goes Wrong
 
 - A run in Docker has hung a few times, with VS Code logging that the extension host is unresponsive. The e2e task has no time limit of its own, so such a run waits until it is stopped. The cause is unknown.
