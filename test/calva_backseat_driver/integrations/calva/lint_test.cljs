@@ -146,6 +146,15 @@
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true)
                    30 (answered-after 1 3)))
       "No publish can be seen, so the wait ends at the clean wait")
+  (is (= [:lint-late 2000]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true)
+                   30 (fn [_] {:at nil :symbol-count nil})))
+      "Without an answer from clojure-lsp, the clean wait doesn't end the wait")
+  (is (= [:lint-in 1230]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
+                                         :lint-wait/opening-answer-ms 410)
+                   30 (answered-after 1 3)))
+      "The clean wait follows how long clojure-lsp took to answer for the opened text")
   (is (= [:lint-in 1770.6]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/first-edit-after-opening? true :lint-wait/lint-empty? true
                                          :lint-wait/line-count 4902)
@@ -159,19 +168,27 @@
 
 (deftest edit-wait-later-edits
   (is (= [:lint-in 209]
-         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [159 1450]) 30 (answered-at 101 3)))
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [159 1450] :lint-wait/all-replaced-at 159) 30 (answered-at 101 3)))
       "The publish 58 ms after the answer")
   (is (= [:lint-in 1242]
          (run-wait lint/edit-step (assoc edit-seen :lint-wait/line-count 4902 :lint-wait/last-save-at 60
-                                         :lint-wait/publishes [889 2072])
+                                         :lint-wait/publishes [889 2072] :lint-wait/all-replaced-at 889)
                    60 (answered-at 942 384)))
       "The publish came before the answer, so the lint is in 300 ms after it")
   (is (= [:lint-in 750]
-         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [700]) 30 (answered-after 5 384)))
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [700] :lint-wait/all-replaced-at 700) 30 (answered-after 5 384)))
       "An answer at once with no publish before it, as after a clojure-lsp restart, waits for the publish")
   (is (= [:lint-in 209]
-         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [159]) 30 (answered-at 101 0)))
-      "No symbols in a file with lint, such as one without an ns form, still waits for the lint"))
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [159] :lint-wait/all-replaced-at 159) 30 (answered-at 101 0)))
+      "No symbols in a file with lint, such as one without an ns form, still waits for the lint")
+  (is (= [:lint-in 240]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/publishes [130 190] :lint-wait/all-replaced-at 190)
+                   30 (answered-at 100 3)))
+      "Two servers: in after the second one has replaced its lint, not after the first one's settles")
+  (is (= [:lint-in 90]
+         (run-wait lint/edit-step (assoc edit-seen :lint-wait/lint-empty? true :lint-wait/publishes [40])
+                   30 (answered-at 31 0)))
+      "No symbols for a file without lint, but a publish was seen: clojure-lsp answered"))
 
 (deftest edit-wait-without-the-lint
   (is (= [:no-clojure-lsp 30]

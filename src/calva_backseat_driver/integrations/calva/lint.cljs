@@ -104,16 +104,19 @@
 
 (defn- clean-wait-ms
   "How long a first edit after opening, in a file without lint, waits for a publish that
-   can't be seen when the file stays without lint."
-  [line-count opening-ms]
+   can't be seen when the file stays without lint. `opening-answer-ms` is how long
+   clojure-lsp took to answer for the opened text, which follows its pace on the file."
+  [line-count opening-answer-ms]
   (max 500
        (+ 300 (* 0.3 line-count))
-       (* 3 (or opening-ms 0))))
+       (* 3 (or opening-answer-ms 0))))
 
 (defn- no-clojure-lsp?
-  "True when a symbols answer had no symbols, for a file without lint."
-  [{:lint-wait/keys [answers lint-empty?]}]
+  "True when a symbols answer had no symbols, for a file without lint, and no publish
+   was seen."
+  [{:lint-wait/keys [answers lint-empty? publishes]}]
   (and lint-empty?
+       (empty? publishes)
        (some #(= 0 (:symbol-count %)) answers)))
 
 (defn- decide
@@ -128,19 +131,31 @@
       :else {:lint-wait/next :wait
              :lint-wait/wake-at (min deadline (or wake-at deadline))})))
 
-(defn- answered-step
-  "Waits for the publish after the symbols answer at `at`. Without one within
-   `answer-grace-ms`, the lint is in at the end of it when a publish came between the
-   first change and the answer, or the file had no lint, since the edited text's publish
-   then came before the answer. Otherwise the wait goes on until a publish comes."
+(defn- answered-wake-at
+  "Returns when the lint is in after the symbols answer at `at`, from the publishes
+   alone, or nil while that isn't known. Without a publish within `answer-grace-ms`, it
+   is in at the end of it when a publish came between the first change and the answer,
+   or the file had no lint, since the edited text's publish then came before the answer.
+   Otherwise it is in after the next publish."
   [{:lint-wait/keys [publishes first-change-at lint-empty?]} at]
   (let [p (first-after publishes at)
         limit (+ at answer-grace-ms)
         published-before? (some #(and (> % first-change-at) (<= % at)) publishes)]
     (cond
-      (and p (<= p limit)) {:lint-wait/wake-at (min (+ (settled-at publishes p limit) settle-ms) limit)}
-      (or published-before? lint-empty?) {:lint-wait/wake-at limit}
-      p {:lint-wait/wake-at (in-after publishes p)}
+      (and p (<= p limit)) (min (+ (settled-at publishes p limit) settle-ms) limit)
+      (or published-before? lint-empty?) limit
+      p (in-after publishes p))))
+
+(defn- answered-step
+  "Waits for the lint after the symbols answer at `at`. In a file that had lint, every
+   clojure-lsp server that had lint for it has to have published since the first change
+   too, so the lint is in no earlier than when all of it was replaced."
+  [{:lint-wait/keys [lint-empty? all-replaced-at] :as seen} at]
+  (let [wake-at (answered-wake-at seen at)]
+    (cond
+      (not wake-at) {}
+      lint-empty? {:lint-wait/wake-at wake-at}
+      all-replaced-at {:lint-wait/wake-at (max wake-at (+ all-replaced-at settle-ms))}
       :else {})))
 
 (defn- symbols-step
@@ -156,13 +171,15 @@
 (defn- first-edit-step
   "Waits for every object the file had at the first change to be replaced, or for the
    first publish when it had none, then settles. A file without lint stays without lint
-   unseen, so its wait also ends at the clean wait. More changes go on to the symbols."
-  [{:lint-wait/keys [change-count lint-empty? line-count opening-ms first-change-at
-                     publishes all-replaced-at] :as seen}]
+   unseen, so once clojure-lsp has answered, its wait also ends at the clean wait. More
+   changes go on to the symbols."
+  [{:lint-wait/keys [change-count lint-empty? line-count opening-answer-ms first-change-at
+                     publishes all-replaced-at answers] :as seen}]
   (let [p1 (if lint-empty? (first-after publishes first-change-at) all-replaced-at)
+        answered? (:at (first answers))
         in-at (cond
                 p1 (in-after publishes p1)
-                lint-empty? (+ first-change-at (clean-wait-ms line-count opening-ms)))]
+                (and lint-empty? answered?) (+ first-change-at (clean-wait-ms line-count opening-answer-ms)))]
     (cond
       (not in-at) {}
       (= 1 change-count) {:lint-wait/wake-at in-at}
