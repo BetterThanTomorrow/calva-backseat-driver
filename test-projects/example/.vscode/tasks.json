@@ -48,6 +48,14 @@
       "type": "shell",
       "command": "node out/mini-tui.js",
       "isBackground": true,
+      "osx": {
+        "options": {
+          "shell": {
+            "executable": "bbg",
+            "args": ["logging-terminal", "run", "--name", "bd-example: tui 1", "--", "zsh", "-l", "-c"]
+          }
+        }
+      },
       "problemMatcher": [],
       "presentation": {
         "panel": "dedicated",
@@ -61,6 +69,14 @@
       "type": "shell",
       "command": "node out/mini-tui.js",
       "isBackground": true,
+      "osx": {
+        "options": {
+          "shell": {
+            "executable": "bbg",
+            "args": ["logging-terminal", "run", "--name", "bd-example: tui 2", "--", "zsh", "-l", "-c"]
+          }
+        }
+      },
       "problemMatcher": [],
       "presentation": {
         "panel": "dedicated",

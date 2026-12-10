@@ -45,7 +45,7 @@ When the window opens, `.joyride/scripts/workspace_activate.cljs` runs `test-pro
 | `shadow-clj` | shadow-cljs JVM side | `deps.edn`, `shadow-cljs.edn` |
 | `shadow-cljs` | shadow-cljs, builds `:app` and `:tui` | `**/app.cljs`, `**/tui.cljs` |
 
-The browser app (`:app`, Replicant) is served at http://localhost:8780. The node prompt app (`:tui`) is a small readline menu, run by the tasks **tui 1** and **tui 2**. Enter `1` to increment a counter, `2` to quit. For `tui.cljs` evaluations, select the `:tui` runtime in Calva's shadow runtime picker (the cljs session connects to `:app`).
+The browser app (`:app`, Replicant) is served at http://localhost:8780. The node prompt app (`:tui`) is a small readline menu, run by the tasks **tui 1** and **tui 2**. Enter `1` to increment a counter, `2` to quit. On macOS the two tasks run through `bbg logging-terminal run`, as the logging terminals `bd-example: tui 1` and `bd-example: tui 2`, so `bbg logging-terminal tail "bd-example: tui 1"` shows what a tui printed. For `tui.cljs` evaluations, select the `:tui` runtime in Calva's shadow runtime picker (the cljs session connects to `:app`).
 
 A shadow-cljs server can outlive the extension host that started it, for example when Cursor leaves an old extension host running after a restart. When Calva has no shadow-cljs session and such a server is running, `start!` stops it before jacking in. A jack-in by hand that fails with `already started` has met the same stale server. Stop it first:
 
